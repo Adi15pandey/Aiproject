@@ -1,62 +1,43 @@
 # Receipt Parser
 
-A modern full-stack web application that allows users to upload receipts, uses OpenAI's GPT-4o-mini LLM to parse them into structured data, lets the user review/edit the data, and saves it to a local SQLite database.
+### 1. What did you build?
+A full-stack web application that allows users to upload a receipt image, which is parsed by an LLM (OpenAI \`gpt-4o-mini\`) into structured JSON (merchant, date, line items, and total). The UI surfaces this extracted data in an editable form, enabling the user to verify, correct, or add missing information before persisting the final structured record to a local SQLite database. The stack relies on React/Vite for the frontend, Node.js/Express for the backend API, and a simple local database schema to store the parsed artifacts.
 
-## Architecture & Tech Stack
+### 2. What are the biggest tradeoffs you made, and why?
+*   **Denormalized Line Items in DB**: I stored the line items as a stringified JSON array in the SQLite \`receipts\` table rather than creating a separate \`line_items\` relational table. For an MVP strictly focused on parsing and correcting single receipts, this significantly reduces schema complexity, API payload serialization overhead, and read/write logic. A relational setup would only be necessary if we needed cross-receipt queries for specific items (e.g., "how much did we spend on coffee globally").
+*   **LLM Error Handling vs Automatic Retries**: Instead of implementing complex automatic retry logic if the LLM fails to parse or returns malformed data, I chose to fallback to empty defaults and surface the failure to the UI immediately. Because the core product loop *relies* on human correction, surfacing the failure quickly to the user so they can manually transcribe the receipt is much better UX than blocking them with a 15-second loading spinner while the backend blindly retries an unreadable image.
 
-This project is built to showcase a lightweight, fast, and maintainable setup typical for an early-stage startup MVP:
+### 3. Where did you use an LLM, and for what?
+*   **For the Product Feature**: I used the OpenAI API (\`gpt-4o-mini\`) in the backend endpoint (\`/api/parse\`) to perform multimodal inference on the uploaded image. The prompt uses OpenAI's \`response_format: { type: "json_object" }\` to reliably extract the data into our expected schema.
+*   **For Development**: I used an AI Coding Assistant to scaffold the initial Vite+Express boilerplate, generate the Tailwind CSS UI layout, write the SQLite database initialization code, handle the file buffer conversions for the API layer, and iterate on styling bugs.
 
-*   **Frontend**: React (via Vite) + TypeScript + Tailwind CSS (v4)
-    *   *Why*: Fast local development, strict typing, and utility-first CSS for rapid, polished UI iteration. I opted for a dark-mode, glassmorphic design that feels premium.
-*   **Backend**: Node.js + Express + TypeScript
-    *   *Why*: Simple, explicit, and easy to reason about. Uses `multer` for handling multipart/form-data.
-*   **Database**: SQLite (`better-sqlite3`)
-    *   *Why*: Zero configuration required, perfect for a local take-home assignment, but powerful enough to mimic real-world SQL schemas and migrations.
-*   **AI/LLM**: OpenAI GPT-4o-mini (`openai`)
-    *   *Why*: Reliable and fast multimodal inference. It allows us to pass the image directly alongside a prompt and explicitly request a structured JSON response.
+### 4. What would you do with another week?
+*   **Confidence Scoring & Visual Feedback**: I would prompt the LLM to return a confidence score (0-1) for every extracted field and highlight low-confidence fields in yellow in the UI so the user knows exactly where to focus their attention.
+*   **Image Pre-processing & Cropping**: I would add a simple client-side image cropper. Giving the LLM a clean, cropped image drastically improves accuracy and reduces token usage compared to passing an image of a receipt sitting on a cluttered desk.
+*   **Strict Validation**: I would introduce Zod on both the backend and frontend to enforce strict schema validation for the LLM output and the save payloads.
 
-## Getting Started
+### 5. What's one thing in this spec you'd push back on if I were your PM?
+I would push back heavily on the ambiguity of "What is a line item?". By leaving this underspecified, we risk building a messy dataset where "Taxes", "Discounts", and "Tips" are sometimes treated as line items by the LLM and sometimes ignored, destroying our ability to reliably sum subtotals or categorize expenses downstream. 
 
-### Prerequisites
-*   Node.js (v18+ recommended)
-*   An OpenAI API Key
+If I were your engineer, I would ask you: *Is this app for tracking inventory/purchases, or for financial accounting?* If it's for accounting, we absolutely need dedicated, top-level fields for \`tax\`, \`tip\`, and \`subtotal\`, and we must explicitly instruct the LLM to exclude those from the \`line_items\` array. Relying on the user to manually separate taxes from line items during the correction flow is too high of a cognitive burden.
 
-### 1. Setup Environment
-Navigate to the `backend` directory and copy the example environment file:
-\`\`\`bash
-cd backend
-cp .env.example .env
-\`\`\`
-Edit `.env` and add your `OPENAI_API_KEY`.
+---
 
-### 2. Install Dependencies and Run
+## Setup & Running Locally
 
-From the root of the project (`receipt-parser`), you can install and run both the frontend and backend with a single command:
+1. Add your API key:
+   Navigate to the backend and copy the env file:
+   \`\`\`bash
+   cd backend
+   cp .env.example .env
+   \`\`\`
+   Edit \`.env\` and add your \`OPENAI_API_KEY\`.
 
-\`\`\`bash
-npm run dev
-\`\`\`
-*Note: Run `npm install` in the `frontend` and `backend` directories if dependencies weren't installed automatically.*
+2. Install dependencies and start the dev server:
+   From the root \`receipt-parser\` folder:
+   \`\`\`bash
+   npm run install:all
+   npm run dev
+   \`\`\`
 
-This uses `concurrently` to spin up:
-*   Vite Dev Server on `http://localhost:5173`
-*   Express API Server on `http://localhost:3001`
-
-### Available Endpoints
-*   `POST /api/parse`: Accepts a `multipart/form-data` payload with a `receipt` file. Returns structured JSON.
-*   `POST /api/receipts`: Accepts JSON to save the final corrected receipt data to SQLite.
-*   `GET /api/receipts`: Returns all saved receipts.
-
-## Trade-offs & Decisions
-
-1.  **Monorepo vs. Two Folders**: I chose a two-folder structure (`frontend` and `backend`) wrapped by a root `package.json` to clearly separate concerns while maintaining the "run with one command" requirement. This avoids the complexity of full monorepo tooling (Turborepo/Lerna) which would be over-engineering for a small app.
-2.  **LLM Selection & Prompting**: I used `gpt-4o-mini`. It's very fast, which is crucial for UX when a user is staring at a loading spinner. The prompt specifically asks for strict JSON and I used OpenAI's `response_format: { type: "json_object" }` to guarantee a JSON payload.
-3.  **Error Handling**: Built basic error boundaries. If the LLM fails to parse or misses a field, the UI falls back to sensible defaults (empty strings, zero amounts) and allows the user to manually enter the data.
-4.  **Database Strategy**: I stored line items as a stringified JSON array in SQLite rather than creating a separate `line_items` relational table. For an MVP focused on extracting and verifying data, a denormalized schema here reduces friction. In a real-world scenario where querying specific items across all receipts is needed, normalizing it into a separate table would be the right move.
-
-## What I'd do with more time
-
-1.  **History View**: The backend already has a `GET /api/receipts` endpoint. I would build a dashboard view on the frontend to browse past saved receipts.
-2.  **Confidence Scores**: I would ask the LLM to provide a "confidence score" for each field. Low confidence fields could be highlighted in yellow in the UI to draw the user's attention for review.
-3.  **Image Cropping/Processing**: Add a simple crop UI before sending to the API, allowing the user to focus on the actual receipt if the background is messy.
-4.  **Better Validation**: Use Zod on the backend to rigorously validate the parsed data from the LLM and the incoming save requests.
+The Vite frontend runs on \`http://localhost:5173\` and the Express API runs on \`http://localhost:3001\`.
