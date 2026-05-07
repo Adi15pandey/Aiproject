@@ -1,0 +1,7 @@
+node_modules/
+dist/
+build/
+.env
+uploads/
+database.sqlite
+.DS_Store
